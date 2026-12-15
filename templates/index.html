@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Earth Intelligence & Live Weather Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/globe.gl"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; transition: background 0.5s ease; }
+
+    /* Dark Space Mode vs Light Sky Hue Mode */
+    body.dark-mode {
+      background: radial-gradient(circle at center, #090d16 0%, #02040a 100%);
+      color: #f8fafc;
+    }
+    body.sky-mode {
+      background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 55%, #e0f2fe 100%);
+      color: #0f172a;
+    }
+
+    .glass {
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: all 0.3s ease;
+    }
+    body.dark-mode .glass {
+      background: rgba(15, 23, 42, 0.80);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      color: #f8fafc;
+    }
+    body.sky-mode .glass {
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(14, 116, 144, 0.25);
+      color: #0f172a;
+    }
+
+    /* Emergency Siren Flash Overlay */
+    @keyframes sirenFlash {
+      0%, 100% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+      50% { box-shadow: inset 0 0 90px 25px rgba(239, 68, 68, 0.65); }
+    }
+    .siren-active {
+      animation: sirenFlash 0.8s infinite;
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 10px; }
+  </style>
+</head>
+<body class="dark-mode">
+
+  <!-- Full-Screen 3D Globe Canvas -->
+  <div id="globeViz" class="fixed inset-0 z-0 cursor-grab active:cursor-grabbing"></div>
+
+  <!-- Emergency Siren Flash Border -->
+  <div id="sirenOverlay" class="fixed inset-0 pointer-events-none z-30"></div>
+
+  <!-- Top Navigation & Control Bar -->
+  <header class="fixed top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2.5 pointer-events-none">
+    
+    <!-- Brand & Search Box -->
+    <div class="flex flex-wrap items-center gap-2.5 pointer-events-auto">
+      <div class="glass px-3.5 py-2 rounded-2xl shadow-lg flex items-center gap-2">
+        <span class="text-2xl">🌍</span>
+        <div>
+          <h1 class="font-bold text-sm tracking-wide leading-tight">EARTH INTEL 3D</h1>
+          <p class="text-[10px] opacity-75">Weather, AQI & Seismic Command</p>
+        </div>
+      </div>
+
+      <!-- Search City / Country -->
+      <div class="relative">
+        <div class="glass flex items-center rounded-2xl px-3 py-2 shadow-lg w-56 md:w-72">
+          <span class="mr-2 opacity-70 text-xs">🔍</span>
+          <input id="searchInput" type="text" placeholder="Search city (Bhavnagar, Tokyo)..."
+            class="bg-transparent outline-none text-xs w-full placeholder-current opacity-90"
+            autocomplete="off" />
+        </div>
+        <div id="searchDropdown" class="hidden absolute left-0 right-0 mt-2 glass rounded-xl shadow-2xl overflow-hidden z-40 max-h-64 overflow-y-auto"></div>
+      </div>
+    </div>
+
+    <!-- Action Controls: Borders, Satellite Toggle, Zoom, Theme, Siren, Bell -->
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+      
+      <!-- Country/State Borders Toggle -->
+      <button onclick="toggleBorders()" id="borderBtn" class="glass px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1 hover:scale-105 text-cyan-400">
+        <span>🗺️</span> <span>Borders: ON</span>
+      </button>
+
+      <!-- Satellite / Night Lights / Topology View Toggle -->
+      <button onclick="cycleSatelliteView()" id="satBtn" class="glass px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1 hover:scale-105">
+        <span>🛰️</span> <span>View: Satellite</span>
+      </button>
+
+      <!-- Zoom & Rotate Controls -->
+      <div class="glass rounded-xl p-1 flex items-center gap-1 shadow-lg">
+        <button onclick="zoomGlobe(-0.4)" title="Zoom In" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 font-bold text-xs">➕</button>
+        <button onclick="zoomGlobe(0.4)" title="Zoom Out" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 font-bold text-xs">➖</button>
+        <button onclick="toggleRotation()" id="rotateBtn" title="Toggle Auto-Rotate" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 text-xs font-semibold">⏸ Pause</button>
+      </div>
+
+      <!-- Dark / Sky Hue Mode -->
+      <button onclick="toggleTheme()" id="themeBtn" class="glass px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1 hover:scale-105">
+        <span>☀️</span> <span>Sky Mode</span>
+      </button>
+
+      <!-- Test / Stop Earthquake Siren -->
+      <button onclick="triggerTestEarthquake()" class="bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-xl shadow-lg text-xs font-bold flex items-center gap-1 transition">
+        <span>🚨</span> <span>Test Quake Siren</span>
+      </button>
+      <button onclick="stopSiren()" id="stopSirenBtn" class="hidden bg-amber-500 hover:bg-amber-600 text-black px-3 py-2 rounded-xl shadow-lg text-xs font-extrabold animate-bounce">
+        🔇 STOP SIREN
+      </button>
+
+      <!-- Alert Notification Bell -->
+      <div class="relative">
+        <button onclick="toggleNotifications()" class="glass p-2 rounded-xl shadow-lg relative hover:scale-105">
+          <span>🔔</span>
+          <span id="notifBadge" class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+        </button>
+        <div id="notifPanel" class="hidden absolute right-0 mt-2 w-80 glass rounded-2xl shadow-2xl p-3.5 z-40 max-h-96 overflow-y-auto">
+          <div class="flex items-center justify-between border-b border-slate-500/30 pb-2 mb-2">
+            <span class="font-bold text-xs uppercase tracking-wider">Live Global Incidents & Alerts</span>
+            <button onclick="toggleNotifications()" class="text-xs opacity-70 hover:opacity-100">✕</button>
+          </div>
+          <div id="notifList" class="space-y-2 text-xs">Loading live incidents...</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Emergency Earthquake Banner -->
+  <div id="quakeBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 bg-red-600/95 text-white px-6 py-3.5 rounded-2xl shadow-2xl border-2 border-white flex items-center gap-4 max-w-xl w-[92%]">
+    <span class="text-3xl animate-ping">⚠️</span>
+    <div class="flex-1">
+      <div class="font-extrabold text-sm uppercase tracking-wider">EARTHQUAKE SEISMIC ALERT!</div>
+      <div id="quakeBannerText" class="text-xs mt-0.5 font-medium">Seismic activity detected near your selected location!</div>
+    </div>
+    <button onclick="stopSiren()" class="bg-white text-red-700 font-extrabold text-xs px-3 py-2 rounded-xl shadow hover:bg-slate-100">
+      MUTE & DISMISS
+    </button>
+  </div>
+
+  <!-- Bottom-Left Alert Color Legend & Quick City Pins -->
+  <div class="fixed bottom-4 left-4 z-20 flex flex-col gap-2 max-w-xs">
+    <!-- Quick Cities -->
+    <div class="glass p-3 rounded-2xl shadow-lg">
+      <div class="text-[10px] font-bold uppercase tracking-wider opacity-75 mb-1.5">Quick Locate Cities</div>
+      <div class="flex flex-wrap gap-1.5">
+        <button onclick="selectLocation('Bhavnagar, Gujarat, India', 21.7645, 72.1519)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Bhavnagar</button>
+        <button onclick="selectLocation('Surat, Gujarat, India', 21.1702, 72.8311)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Surat</button>
+        <button onclick="selectLocation('New Delhi, India', 28.6139, 77.2090)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Delhi</button>
+        <button onclick="selectLocation('Tokyo, Japan', 35.6762, 139.6503)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Tokyo</button>
+        <button onclick="selectLocation('Reykjavik, Iceland', 64.1466, -21.9426)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">❄️ Iceland</button>
+      </div>
+    </div>
+
+    <!-- Color-Coded Weather Alert Legend -->
+    <div class="glass p-3 rounded-2xl shadow-lg text-xs space-y-1">
+      <div class="text-[10px] font-bold uppercase tracking-wider opacity-75">Weather Alert Color Code</div>
+      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span> Snow Alert</div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-green-500 inline-block"></span> Rain Alert</div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></span> Hot Alert</div>
+        <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block animate-pulse"></span> High Alert</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Side Drawer: Single-Page Live Weather, AQI & AI Chat Board -->
+  <aside id="infoDrawer" class="fixed top-20 right-4 bottom-4 w-80 md:w-96 z-20 glass rounded-3xl shadow-2xl p-4 flex flex-col justify-between overflow-hidden">
+    
+    <!-- Top Section: Selected Location Weather & AQI Details -->
+    <div class="overflow-y-auto pr-1 space-y-2.5">
+      <div>
+        <span id="alertBadge" class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-400 mb-1">
+          LOADING...
+        </span>
+        <h2 id="cityName" class="text-base font-extrabold leading-tight">Bhavnagar, Gujarat, India</h2>
+        <p id="coordText" class="text-[11px] opacity-70">Lat: 21.76°, Lon: 72.15° • Hover borders or click Earth</p>
+      </div>
+
+      <!-- Alert Status Banner -->
+      <div id="alertBox" class="p-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 text-xs font-semibold">
+        Fetching real-time meteorological telemetry...
+      </div>
+
+      <!-- Live AQI Air Quality Index Bar -->
+      <div id="aqiCard" class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/25 flex items-center justify-between">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider opacity-75">🍃 Live Air Quality (US AQI)</div>
+          <div class="flex items-baseline gap-2 mt-0.5">
+            <span id="aqiVal" class="text-xl font-extrabold text-emerald-400">--</span>
+            <span id="aqiStatus" class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">Checking...</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] opacity-70">PM2.5 Level</div>
+          <div id="pm25Val" class="text-xs font-bold mt-0.5">-- µg/m³</div>
+        </div>
+      </div>
+
+      <!-- Weather Metrics Grid -->
+      <div class="grid grid-cols-2 gap-2">
+        <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
+          <div class="text-[10px] opacity-75">🌡️ Temperature</div>
+          <div id="tempVal" class="text-lg font-extrabold mt-0.5">--°C</div>
+        </div>
+        <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
+          <div class="text-[10px] opacity-75">🌧️ Last 1 Year Rain</div>
+          <div id="yearRainVal" class="text-lg font-extrabold mt-0.5 text-emerald-400">-- mm</div>
+        </div>
+        <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
+          <div class="text-[10px] opacity-75">💨 Wind / Tornado Speed</div>
+          <div id="windVal" class="text-sm font-bold mt-0.5">-- km/h</div>
+        </div>
+        <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
+          <div class="text-[10px] opacity-75">💧 Humidity & Rain Now</div>
+          <div id="rainNowVal" class="text-sm font-bold mt-0.5">--% / -- mm</div>
+        </div>
+      </div>
+
+      <!-- 3-Day Rain Forecast -->
+      <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
+        <div class="text-[10px] font-bold uppercase tracking-wider opacity-75 mb-1">3-Day Precipitation Forecast</div>
+        <div id="forecastList" class="grid grid-cols-3 gap-1.5 text-center text-xs">
+          <div class="p-1.5 rounded-lg bg-slate-500/10">--</div>
+          <div class="p-1.5 rounded-lg bg-slate-500/10">--</div>
+          <div class="p-1.5 rounded-lg bg-slate-500/10">--</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Section: AI Weather Assistant Chat Board -->
+    <div class="mt-2 pt-2.5 border-t border-slate-500/30 flex flex-col h-48">
+      <div class="flex items-center justify-between mb-1">
+        <span class="text-xs font-extrabold flex items-center gap-1">🤖 AI Weather & AQI Chat Board</span>
+        <span class="text-[10px] opacity-70">Live Dept. Sync</span>
+      </div>
+
+      <div id="chatMessages" class="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs mb-1.5">
+        <div class="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30">
+          Hello! Click any country or city on the 3D Earth, or ask me about AQI air quality, temperature, rainfall, or live earthquakes.
+        </div>
+      </div>
+
+      <form onsubmit="sendChat(event)" class="flex gap-1.5">
+        <input id="chatInput" type="text" placeholder="Ask AI about AQI, weather, quakes..."
+          class="flex-1 px-3 py-1.5 rounded-xl bg-slate-500/15 border border-slate-500/30 text-xs outline-none" />
+        <button type="submit" class="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
+          Send
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <script>
+    // Global State
+    let selectedLocation = { name: 'Bhavnagar, Gujarat, India', lat: 21.7645, lon: 72.1519 };
+    let currentWeatherData = {};
+    let currentAqiData = {};
+    let currentYearRain = 0;
+    let currentAlertTitle = 'Normal';
+    let liveEarthquakes = [];
+    let countriesGeoJson = [];
+    let bordersEnabled = true;
+    let satViewIndex = 0;
+    let isDarkMode = true;
+    let autoRotate = true;
+    let sirenAudioCtx = null;
+    let sirenInterval = null;
+
+    const satelliteModes = [
+      {
+        name: 'Satellite',
+        icon: '🛰️',
+        globeImg: 'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg',
+        bumpImg: 'https://unpkg.com/three-globe/example/img/earth-topology.png'
+      },
+      {
+        name: 'Night Lights',
+        icon: '🌃',
+        globeImg: 'https://unpkg.com/three-globe/example/img/earth-night.jpg',
+        bumpImg: 'https://unpkg.com/three-globe/example/img/earth-topology.png'
+      },
+      {
+        name: 'Terrain Map',
+        icon: '🏔️',
+        globeImg: 'https://unpkg.com/three-globe/example/img/earth-day.jpg',
+        bumpImg: 'https://unpkg.com/three-globe/example/img/earth-topology.png'
+      }
+    ];
+
+    // 1. Initialize 3D Interactive Globe
+    const globeContainer = document.getElementById('globeViz');
+    const world = Globe()(globeContainer)
+      .globeImageUrl(satelliteModes[0].globeImg)
+      .bumpImageUrl(satelliteModes[0].bumpImg)
+      .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+      .showAtmosphere(true)
+      .atmosphereColor('#38bdf8')
+      .atmosphereAltitude(0.18)
+      .pointOfView({ lat: 21.7645, lng: 72.1519, altitude: 2.0 })
+      .onGlobeClick(({ lat, lng }) => {
+        selectLocation(`Pinned Location (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`, lat, lng);
+      });
+
+    world.controls().autoRotate = true;
+    world.controls().autoRotateSpeed = 0.55;
+    world.controls().enableZoom = true;
+
+    // Load Country & State Border Polygons
+    async function loadCountryBorders() {
+      try {
+        const res = await fetch('https://raw.githubusercontent.com/vasturiano/globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson');
+        const data = await res.json();
+        countriesGeoJson = data.features.filter(d => d.properties.ISO_A2 !== 'AQ');
+        renderBorders();
+      } catch (e) {
+        console.warn('Could not load country borders:', e);
+      }
+    }
+
+    function renderBorders() {
+      if (!bordersEnabled || countriesGeoJson.length === 0) {
+        world.polygonsData([]);
+        return;
+      }
+      world
+        .polygonsData(countriesGeoJson)
+        .polygonAltitude(0.006)
+        .polygonCapColor(() => 'rgba(6, 182, 212, 0.04)')
+        .polygonSideColor(() => 'rgba(56, 189, 248, 0.15)')
+        .polygonStrokeColor(() => '#38bdf8')
+        .polygonLabel(({ properties: d }) => `
+          <div style="background:rgba(15,23,42,0.9);color:#fff;padding:6px 10px;border-radius:8px;border:1px solid #38bdf8;font-size:12px;">
+            <b>🌐 ${d.ADMIN}</b> (${d.ISO_A3})<br/>
+            <span style="font-size:10px;color:#94a3b8;">Click to inspect live weather & AQI</span>
+          </div>
+        `)
+        .onPolygonHover(hoverD => {
+          world
+            .polygonAltitude(d => d === hoverD ? 0.025 : 0.006)
+            .polygonCapColor(d => d === hoverD ? 'rgba(56, 189, 248, 0.28)' : 'rgba(6, 182, 212, 0.04)');
+        })
+        .onPolygonClick((polygon, event, { lat, lng }) => {
+          const countryName = polygon?.properties?.ADMIN || 'Selected Region';
+          selectLocation(`${countryName} (${lat.toFixed(1)}°, ${lng.toFixed(1)}°)`, lat, lng);
+        });
+    }
+
+    function toggleBorders() {
+      bordersEnabled = !bordersEnabled;
+      const btn = document.getElementById('borderBtn');
+      btn.innerHTML = bordersEnabled ? '<span>🗺️</span> <span>Borders: ON</span>' : '<span>🗺️</span> <span>Borders: OFF</span>';
+      btn.classList.toggle('text-cyan-400', bordersEnabled);
+      renderBorders();
+    }
+
+    // Cycle Satellite / Night Lights / Terrain View
+    function cycleSatelliteView() {
+      satViewIndex = (satViewIndex + 1) % satelliteModes.length;
+      const mode = satelliteModes[satViewIndex];
+      world.globeImageUrl(mode.globeImg);
+      document.getElementById('satBtn').innerHTML = `<span>${mode.icon}</span> <span>View: ${mode.name}</span>`;
+    }
+
+    // Responsive Resize
+    window.addEventListener('resize', () => {
+      world.width(window.innerWidth);
+      world.height(window.innerHeight);
+    });
+
+    function zoomGlobe(delta) {
+      const pov = world.pointOfView();
+      const nextAlt = Math.max(0.4, Math.min(4.0, pov.altitude + delta));
+      world.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 400);
+    }
+
+    function toggleRotation() {
+      autoRotate = !autoRotate;
+      world.controls().autoRotate = autoRotate;
+      document.getElementById('rotateBtn').innerText = autoRotate ? '⏸ Pause' : '▶ Rotate';
+    }
+
+    function toggleTheme() {
+      isDarkMode = !isDarkMode;
+      const body = document.body;
+      const btn = document.getElementById('themeBtn');
+      if (isDarkMode) {
+        body.classList.remove('sky-mode');
+        body.classList.add('dark-mode');
+        world.backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png');
+        btn.innerHTML = '<span>☀️</span> <span>Sky Mode</span>';
+      } else {
+        body.classList.remove('dark-mode');
+        body.classList.add('sky-mode');
+        world.backgroundImageUrl(null);
+        btn.innerHTML = '<span>🌙</span> <span>Space Mode</span>';
+      }
+    }
+
+    // 2. Web Audio API Emergency Earthquake Siren
+    function playEmergencySiren(reasonText) {
+      document.getElementById('sirenOverlay').classList.add('siren-active');
+      document.getElementById('stopSirenBtn').classList.remove('hidden');
+      document.getElementById('quakeBanner').classList.remove('hidden');
+      document.getElementById('quakeBannerText').innerText = reasonText;
+
+      if (sirenInterval) return;
+
+      try {
+        sirenAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = sirenAudioCtx.createOscillator();
+        const gain = sirenAudioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(650, sirenAudioCtx.currentTime);
+        gain.gain.setValueAtTime(0.25, sirenAudioCtx.currentTime);
+
+        osc.connect(gain);
+        gain.connect(sirenAudioCtx.destination);
+        osc.start();
+
+        let high = false;
+        sirenInterval = setInterval(() => {
+          if (!sirenAudioCtx) return;
+          const targetFreq = high ? 620 : 1150;
+          osc.frequency.exponentialRampToValueAtTime(targetFreq, sirenAudioCtx.currentTime + 0.45);
+          high = !high;
+        }, 500);
+        sirenAudioCtx._osc = osc;
+      } catch (e) {
+        console.warn('Audio autoplay waiting for interaction:', e);
+      }
+    }
+
+    function stopSiren() {
+      document.getElementById('sirenOverlay').classList.remove('siren-active');
+      document.getElementById('stopSirenBtn').classList.add('hidden');
+      document.getElementById('quakeBanner').classList.add('hidden');
+
+      if (sirenInterval) {
+        clearInterval(sirenInterval);
+        sirenInterval = null;
+      }
+      if (sirenAudioCtx) {
+        try {
+          sirenAudioCtx._osc.stop();
+          sirenAudioCtx.close();
+        } catch (e) {}
+        sirenAudioCtx = null;
+      }
+    }
+
+    function triggerTestEarthquake() {
+      const testQuake = {
+        id: 'test-quake',
+        place: selectedLocation.name,
+        mag: 6.4,
+        lat: selectedLocation.lat,
+        lon: selectedLocation.lon,
+        depth: 12
+      };
+      updateGlobeMarkers([testQuake, ...liveEarthquakes], '#ef4444');
+      playEmergencySiren(`SIMULATED ALERT: Magnitude 6.4 Earthquake detected right at ${selectedLocation.name}!`);
+    }
+
+    function getDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function updateGlobeMarkers(quakes, pinColor = '#06b6d4') {
+      const points = [
+        { lat: selectedLocation.lat, lng: selectedLocation.lon, size: 0.65, color: pinColor, label: selectedLocation.name },
+        ...quakes.map(q => ({
+          lat: q.lat,
+          lng: q.lon,
+          size: Math.max(0.25, q.mag * 0.12),
+          color: '#ef4444',
+          label: `M${q.mag} - ${q.place}`
+        }))
+      ];
+
+      const rings = [
+        { lat: selectedLocation.lat, lng: selectedLocation.lon, maxR: 5, propagationSpeed: 2, repeatPeriod: 900, color: () => pinColor },
+        ...quakes.slice(0, 15).map(q => ({
+          lat: q.lat,
+          lng: q.lon,
+          maxR: Math.max(3, q.mag * 1.4),
+          propagationSpeed: 3,
+          repeatPeriod: 700,
+          color: () => '#ef4444'
+        }))
+      ];
+
+      world
+        .pointsData(points)
+        .pointAltitude('size')
+        .pointColor('color')
+        .pointLabel('label')
+        .ringsData(rings)
+        .ringColor('color')
+        .ringMaxRadius('maxR')
+        .ringPropagationSpeed('propagationSpeed')
+        .ringRepeatPeriod('repeatPeriod');
+    }
+
+    // 3. Select Location & Fetch Weather + AQI + Seismic Check
+    async function selectLocation(name, lat, lon) {
+      selectedLocation = { name, lat, lon };
+      document.getElementById('cityName').innerText = name;
+      document.getElementById('coordText').innerText = `Lat: ${lat.toFixed(2)}°, Lon: ${lon.toFixed(2)}°`;
+
+      world.pointOfView({ lat, lng: lon, altitude: 1.5 }, 1000);
+
+      try {
+        const res = await fetch(`/api/weather?lat=${lat}&lon=${lon}`);
+        const data = await res.json();
+        if (data.error) return;
+
+        currentWeatherData = data.current;
+        currentAqiData = data.aqi || {};
+        currentYearRain = data.last_year_rain_mm;
+        currentAlertTitle = data.alert.title;
+
+        // Weather Metrics
+        document.getElementById('tempVal').innerText = `${data.current.temperature_2m}°C`;
+        document.getElementById('yearRainVal').innerText = `${data.last_year_rain_mm} mm`;
+        document.getElementById('windVal').innerText = `${data.current.wind_speed_10m} km/h`;
+        document.getElementById('rainNowVal').innerText = `${data.current.relative_humidity_2m}% / ${data.current.precipitation} mm`;
+
+        // Live AQI Metrics
+        if (data.aqi) {
+          const aqiValEl = document.getElementById('aqiVal');
+          const aqiStatusEl = document.getElementById('aqiStatus');
+          aqiValEl.innerText = data.aqi.us_aqi;
+          aqiValEl.style.color = data.aqi.color;
+          aqiStatusEl.innerText = data.aqi.status;
+          aqiStatusEl.style.color = data.aqi.color;
+          aqiStatusEl.style.backgroundColor = data.aqi.color + '26';
+          document.getElementById('pm25Val').innerText = `${data.aqi.pm2_5} µg/m³`;
+        }
+
+        // Color-Coded Alert Badge & Box
+        const badge = document.getElementById('alertBadge');
+        const box = document.getElementById('alertBox');
+        badge.innerText = data.alert.badge.toUpperCase();
+        badge.style.backgroundColor = data.alert.color + '33';
+        badge.style.color = data.alert.color;
+
+        box.innerText = data.alert.title;
+        box.style.borderColor = data.alert.color;
+        box.style.backgroundColor = data.alert.color + '22';
+
+        // 3-Day Forecast
+        const fList = document.getElementById('forecastList');
+        const days = data.daily.time || [];
+        const rains = data.daily.precipitation_sum || [];
+        const maxT = data.daily.temperature_2m_max || [];
+        fList.innerHTML = days.map((d, i) => `
+          <div class="p-1.5 rounded-lg bg-slate-500/15">
+            <div class="font-bold text-[10px] opacity-75">${d.slice(5)}</div>
+            <div class="font-extrabold mt-0.5">${maxT[i]}°C</div>
+            <div class="text-[10px] text-cyan-400">💧 ${rains[i]}mm</div>
+          </div>
+        `).join('');
+
+        updateGlobeMarkers(liveEarthquakes, data.alert.color);
+        checkNearbyEarthquake();
+      } catch (err) {
+        console.error('Weather fetch failed:', err);
+      }
+    }
+
+    function checkNearbyEarthquake() {
+      for (const q of liveEarthquakes) {
+        const dist = getDistanceKm(selectedLocation.lat, selectedLocation.lon, q.lat, q.lon);
+        if (dist <= 250) {
+          playEmergencySiren(`Magnitude ${q.mag} Earthquake detected ${Math.round(dist)} km from ${selectedLocation.name} (${q.place})!`);
+          return;
+        }
+      }
+    }
+
+    async function loadLiveIncidents() {
+      try {
+        const res = await fetch('/api/incidents');
+        const data = await res.json();
+        liveEarthquakes = data.earthquakes || [];
+
+        document.getElementById('notifBadge').innerText = liveEarthquakes.length;
+        const list = document.getElementById('notifList');
+        if (liveEarthquakes.length === 0) {
+          list.innerHTML = '<div class="opacity-70">No major seismic incidents in the last 24h.</div>';
+        } else {
+          list.innerHTML = liveEarthquakes.slice(0, 15).map(q => `
+            <div onclick="selectLocation('${q.place.replace(/'/g, '')}', ${q.lat}, ${q.lon}); toggleNotifications();"
+                 class="p-2 rounded-xl bg-red-500/15 border border-red-500/30 hover:bg-red-500/25 cursor-pointer">
+              <div class="flex justify-between font-bold text-red-400">
+                <span>🔴 Magnitude ${q.mag}</span>
+                <span>Depth: ${q.depth} km</span>
+              </div>
+              <div class="mt-0.5 font-medium">${q.place}</div>
+            </div>
+          `).join('');
+        }
+
+        updateGlobeMarkers(liveEarthquakes);
+        checkNearbyEarthquake();
+      } catch (e) {
+        console.error('Incidents error:', e);
+      }
+    }
+
+    function toggleNotifications() {
+      document.getElementById('notifPanel').classList.toggle('hidden');
+    }
+
+    // Search Bar Autocomplete
+    let searchTimer = null;
+    const searchInput = document.getElementById('searchInput');
+    const searchDropdown = document.getElementById('searchDropdown');
+
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = searchInput.value.trim();
+      if (q.length < 2) {
+        searchDropdown.classList.add('hidden');
+        return;
+      }
+      searchTimer = setTimeout(async () => {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const results = data.results || [];
+        if (results.length === 0) {
+          searchDropdown.innerHTML = '<div class="p-3 text-xs opacity-70">No locations found</div>';
+        } else {
+          searchDropdown.innerHTML = results.map(r => {
+            const fullName = [r.name, r.admin1, r.country].filter(Boolean).join(', ');
+            return `
+              <div onclick="pickSearchResult('${fullName.replace(/'/g, '')}', ${r.latitude}, ${r.longitude})"
+                   class="px-3.5 py-2.5 text-xs hover:bg-cyan-500/20 cursor-pointer border-b border-slate-500/20 last:border-none">
+                <div class="font-bold">📍 ${r.name}</div>
+                <div class="opacity-70 text-[11px]">${[r.admin1, r.country].filter(Boolean).join(', ')}</div>
+              </div>
+            `;
+          }).join('');
+        }
+        searchDropdown.classList.remove('hidden');
+      }, 300);
+    });
+
+    function pickSearchResult(name, lat, lon) {
+      searchInput.value = name;
+      searchDropdown.classList.add('hidden');
+      selectLocation(name, lat, lon);
+    }
+
+    // AI Weather & AQI Assistant Chat Board
+    async function sendChat(e) {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const box = document.getElementById('chatMessages');
+      box.innerHTML += `<div class="p-2 rounded-xl bg-slate-500/20 text-right font-medium">${text}</div>`;
+      input.value = '';
+      box.scrollTop = box.scrollHeight;
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: text,
+            city: selectedLocation.name,
+            weather: currentWeatherData,
+            aqi: currentAqiData,
+            last_year_rain_mm: currentYearRain,
+            alert_title: currentAlertTitle,
+            quakes: liveEarthquakes
+          })
+        });
+        const data = await res.json();
+        box.innerHTML += `<div class="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30">${data.reply}</div>`;
+        box.scrollTop = box.scrollHeight;
+      } catch (err) {
+        box.innerHTML += `<div class="p-2 rounded-xl bg-red-500/20">Unable to reach AI Weather Server.</div>`;
+      }
+    }
+
+    // Initial Boot
+    loadCountryBorders();
+    loadLiveIncidents();
+    selectLocation('Bhavnagar, Gujarat, India', 21.7645, 72.1519);
+    setInterval(loadLiveIncidents, 30000);
+  </script>
+</body>
+</html>
