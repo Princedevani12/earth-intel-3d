@@ -2,15 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>3D Earth Intelligence & Live Weather Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/globe.gl"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; transition: background 0.5s ease; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      transition: background 0.5s ease;
+    }
 
-    /* Dark Space Mode vs Light Sky Hue Mode */
     body.dark-mode {
       background: radial-gradient(circle at center, #090d16 0%, #02040a 100%);
       color: #f8fafc;
@@ -26,12 +31,12 @@
       transition: all 0.3s ease;
     }
     body.dark-mode .glass {
-      background: rgba(15, 23, 42, 0.80);
-      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(15, 23, 42, 0.84);
+      border: 1px solid rgba(148, 163, 184, 0.25);
       color: #f8fafc;
     }
     body.sky-mode .glass {
-      background: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.88);
       border: 1px solid rgba(14, 116, 144, 0.25);
       color: #0f172a;
     }
@@ -45,8 +50,31 @@
       animation: sirenFlash 0.8s infinite;
     }
 
-    ::-webkit-scrollbar { width: 5px; }
+    /* Hide scrollbar for horizontal mobile toolbars */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    ::-webkit-scrollbar { width: 4px; }
     ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 10px; }
+
+    /* Mobile Bottom Sheet Behavior (< 768px) */
+    @media (max-width: 767px) {
+      #infoDrawer {
+        top: auto !important;
+        left: 0.5rem !important;
+        right: 0.5rem !important;
+        bottom: 0.5rem !important;
+        width: auto !important;
+        border-radius: 1.5rem !important;
+        transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      #infoDrawer.mobile-collapsed {
+        height: 4.4rem !important;
+      }
+      #infoDrawer.mobile-expanded {
+        height: 76vh !important;
+      }
+    }
   </style>
 </head>
 <body class="dark-mode">
@@ -57,109 +85,115 @@
   <!-- Emergency Siren Flash Border -->
   <div id="sirenOverlay" class="fixed inset-0 pointer-events-none z-30"></div>
 
-  <!-- Top Navigation & Control Bar -->
-  <header class="fixed top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2.5 pointer-events-none">
+  <!-- Top Navigation & Responsive Control Bar -->
+  <header class="fixed top-2.5 md:top-4 left-2.5 md:left-4 right-2.5 md:right-4 z-20 flex flex-col md:flex-row md:items-center md:justify-between gap-2 pointer-events-none">
     
-    <!-- Brand & Search Box -->
-    <div class="flex flex-wrap items-center gap-2.5 pointer-events-auto">
-      <div class="glass px-3.5 py-2 rounded-2xl shadow-lg flex items-center gap-2">
-        <span class="text-2xl">🌍</span>
+    <!-- Row 1: Brand + Search + Notification Bell -->
+    <div class="flex items-center justify-between md:justify-start gap-2 pointer-events-auto w-full md:w-auto">
+      <div class="glass px-3 py-1.5 md:py-2 rounded-2xl shadow-lg flex items-center gap-2 shrink-0">
+        <span class="text-xl md:text-2xl">🌍</span>
         <div>
-          <h1 class="font-bold text-sm tracking-wide leading-tight">EARTH INTEL 3D</h1>
-          <p class="text-[10px] opacity-75">Weather, AQI & Seismic Command</p>
+          <h1 class="font-bold text-xs md:text-sm tracking-wide leading-tight">EARTH INTEL 3D</h1>
+          <p class="hidden sm:block text-[10px] opacity-75">Weather, AQI & Seismic</p>
         </div>
       </div>
 
       <!-- Search City / Country -->
-      <div class="relative">
-        <div class="glass flex items-center rounded-2xl px-3 py-2 shadow-lg w-56 md:w-72">
-          <span class="mr-2 opacity-70 text-xs">🔍</span>
-          <input id="searchInput" type="text" placeholder="Search city (Bhavnagar, Tokyo)..."
+      <div class="relative flex-1 md:w-64 lg:w-72">
+        <div class="glass flex items-center rounded-2xl px-2.5 py-1.5 md:py-2 shadow-lg w-full">
+          <span class="mr-1.5 opacity-70 text-xs">🔍</span>
+          <input id="searchInput" type="text" placeholder="Search city..."
             class="bg-transparent outline-none text-xs w-full placeholder-current opacity-90"
             autocomplete="off" />
         </div>
-        <div id="searchDropdown" class="hidden absolute left-0 right-0 mt-2 glass rounded-xl shadow-2xl overflow-hidden z-40 max-h-64 overflow-y-auto"></div>
+        <div id="searchDropdown" class="hidden absolute left-0 right-0 mt-1.5 glass rounded-xl shadow-2xl overflow-hidden z-40 max-h-60 overflow-y-auto"></div>
       </div>
+
+      <!-- Mobile Notification Bell (visible on mobile top-right) -->
+      <button onclick="toggleNotifications()" class="md:hidden glass p-2 rounded-xl shadow-lg relative shrink-0">
+        <span class="text-xs">🔔</span>
+        <span id="notifBadgeMobile" class="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-bold px-1.5 rounded-full">0</span>
+      </button>
     </div>
 
-    <!-- Action Controls: Borders, Satellite Toggle, Zoom, Theme, Siren, Bell -->
-    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+    <!-- Row 2: Horizontal Scrollable Action Controls on Mobile / Flex on Desktop -->
+    <div class="flex items-center gap-1.5 md:gap-2 overflow-x-auto no-scrollbar pointer-events-auto pb-0.5">
       
       <!-- Country/State Borders Toggle -->
-      <button onclick="toggleBorders()" id="borderBtn" class="glass px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1 hover:scale-105 text-cyan-400">
+      <button onclick="toggleBorders()" id="borderBtn" class="glass px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl shadow-lg text-[11px] md:text-xs font-semibold flex items-center gap-1 shrink-0 text-cyan-400">
         <span>🗺️</span> <span>Borders: ON</span>
       </button>
 
-      <!-- Satellite / Night Lights / Topology View Toggle -->
-      <button onclick="cycleSatelliteView()" id="satBtn" class="glass px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1 hover:scale-105">
-        <span>🛰️</span> <span>View: Satellite</span>
+      <!-- Satellite / Night Lights / Terrain View Toggle -->
+      <button onclick="cycleSatelliteView()" id="satBtn" class="glass px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl shadow-lg text-[11px] md:text-xs font-semibold flex items-center gap-1 shrink-0">
+        <span>🛰️</span> <span>Satellite</span>
       </button>
 
       <!-- Zoom & Rotate Controls -->
-      <div class="glass rounded-xl p-1 flex items-center gap-1 shadow-lg">
-        <button onclick="zoomGlobe(-0.4)" title="Zoom In" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 font-bold text-xs">➕</button>
-        <button onclick="zoomGlobe(0.4)" title="Zoom Out" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 font-bold text-xs">➖</button>
-        <button onclick="toggleRotation()" id="rotateBtn" title="Toggle Auto-Rotate" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 text-xs font-semibold">⏸ Pause</button>
+      <div class="glass rounded-xl p-0.5 md:p-1 flex items-center gap-0.5 md:gap-1 shadow-lg shrink-0">
+        <button onclick="zoomGlobe(-0.4)" title="Zoom In" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 font-bold text-[11px]">➕</button>
+        <button onclick="zoomGlobe(0.4)" title="Zoom Out" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 font-bold text-[11px]">➖</button>
+        <button onclick="toggleRotation()" id="rotateBtn" class="px-2 py-1 rounded-lg hover:bg-cyan-500/20 text-[11px] font-semibold">⏸ Pause</button>
       </div>
 
       <!-- Dark / Sky Hue Mode -->
-      <button onclick="toggleTheme()" id="themeBtn" class="glass px-3 py-2 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-1 hover:scale-105">
-        <span>☀️</span> <span>Sky Mode</span>
+      <button onclick="toggleTheme()" id="themeBtn" class="glass px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl shadow-lg text-[11px] md:text-xs font-semibold flex items-center gap-1 shrink-0">
+        <span>☀️</span> <span>Sky</span>
       </button>
 
       <!-- Test / Stop Earthquake Siren -->
-      <button onclick="triggerTestEarthquake()" class="bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-xl shadow-lg text-xs font-bold flex items-center gap-1 transition">
-        <span>🚨</span> <span>Test Quake Siren</span>
+      <button onclick="triggerTestEarthquake()" class="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl shadow-lg text-[11px] md:text-xs font-bold flex items-center gap-1 shrink-0">
+        <span>🚨</span> <span>Siren</span>
       </button>
-      <button onclick="stopSiren()" id="stopSirenBtn" class="hidden bg-amber-500 hover:bg-amber-600 text-black px-3 py-2 rounded-xl shadow-lg text-xs font-extrabold animate-bounce">
-        🔇 STOP SIREN
+      <button onclick="stopSiren()" id="stopSirenBtn" class="hidden bg-amber-500 hover:bg-amber-600 text-black px-2.5 py-1.5 rounded-xl shadow-lg text-[11px] font-extrabold animate-bounce shrink-0">
+        🔇 STOP
       </button>
 
-      <!-- Alert Notification Bell -->
-      <div class="relative">
-        <button onclick="toggleNotifications()" class="glass p-2 rounded-xl shadow-lg relative hover:scale-105">
-          <span>🔔</span>
-          <span id="notifBadge" class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
-        </button>
-        <div id="notifPanel" class="hidden absolute right-0 mt-2 w-80 glass rounded-2xl shadow-2xl p-3.5 z-40 max-h-96 overflow-y-auto">
-          <div class="flex items-center justify-between border-b border-slate-500/30 pb-2 mb-2">
-            <span class="font-bold text-xs uppercase tracking-wider">Live Global Incidents & Alerts</span>
-            <button onclick="toggleNotifications()" class="text-xs opacity-70 hover:opacity-100">✕</button>
-          </div>
-          <div id="notifList" class="space-y-2 text-xs">Loading live incidents...</div>
-        </div>
-      </div>
+      <!-- Desktop Notification Bell -->
+      <button onclick="toggleNotifications()" class="hidden md:flex glass p-2 rounded-xl shadow-lg relative hover:scale-105 shrink-0">
+        <span>🔔</span>
+        <span id="notifBadge" class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+      </button>
     </div>
   </header>
 
-  <!-- Emergency Earthquake Banner -->
-  <div id="quakeBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 bg-red-600/95 text-white px-6 py-3.5 rounded-2xl shadow-2xl border-2 border-white flex items-center gap-4 max-w-xl w-[92%]">
-    <span class="text-3xl animate-ping">⚠️</span>
-    <div class="flex-1">
-      <div class="font-extrabold text-sm uppercase tracking-wider">EARTHQUAKE SEISMIC ALERT!</div>
-      <div id="quakeBannerText" class="text-xs mt-0.5 font-medium">Seismic activity detected near your selected location!</div>
+  <!-- Notification Dropdown Panel (Shared for Mobile & Desktop) -->
+  <div id="notifPanel" class="hidden fixed top-24 md:top-16 right-3 md:right-4 w-72 md:w-80 glass rounded-2xl shadow-2xl p-3.5 z-40 max-h-80 overflow-y-auto">
+    <div class="flex items-center justify-between border-b border-slate-500/30 pb-2 mb-2">
+      <span class="font-bold text-xs uppercase tracking-wider">Live Global Incidents</span>
+      <button onclick="toggleNotifications()" class="text-xs opacity-70 hover:opacity-100 px-1">✕</button>
     </div>
-    <button onclick="stopSiren()" class="bg-white text-red-700 font-extrabold text-xs px-3 py-2 rounded-xl shadow hover:bg-slate-100">
-      MUTE & DISMISS
+    <div id="notifList" class="space-y-2 text-xs">Loading live incidents...</div>
+  </div>
+
+  <!-- Emergency Earthquake Banner -->
+  <div id="quakeBanner" class="hidden fixed top-24 md:top-20 left-1/2 -translate-x-1/2 z-30 bg-red-600/95 text-white px-4 py-3 rounded-2xl shadow-2xl border-2 border-white flex items-center gap-3 max-w-xl w-[94%]">
+    <span class="text-2xl animate-ping">⚠️</span>
+    <div class="flex-1">
+      <div class="font-extrabold text-xs md:text-sm uppercase tracking-wider">EARTHQUAKE SEISMIC ALERT!</div>
+      <div id="quakeBannerText" class="text-[11px] md:text-xs mt-0.5 font-medium">Seismic activity detected near your selected location!</div>
+    </div>
+    <button onclick="stopSiren()" class="bg-white text-red-700 font-extrabold text-[11px] px-2.5 py-1.5 rounded-xl shadow shrink-0">
+      MUTE
     </button>
   </div>
 
-  <!-- Bottom-Left Alert Color Legend & Quick City Pins -->
-  <div class="fixed bottom-4 left-4 z-20 flex flex-col gap-2 max-w-xs">
+  <!-- Quick City Chips: Floating Pills on Mobile (above bottom sheet) / Bottom-Left Card on Desktop -->
+  <div class="fixed bottom-[5.1rem] md:bottom-4 left-2.5 right-2.5 md:right-auto md:left-4 z-10 flex flex-col gap-2 md:max-w-xs pointer-events-none">
     <!-- Quick Cities -->
-    <div class="glass p-3 rounded-2xl shadow-lg">
-      <div class="text-[10px] font-bold uppercase tracking-wider opacity-75 mb-1.5">Quick Locate Cities</div>
-      <div class="flex flex-wrap gap-1.5">
-        <button onclick="selectLocation('Bhavnagar, Gujarat, India', 21.7645, 72.1519)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Bhavnagar</button>
-        <button onclick="selectLocation('Surat, Gujarat, India', 21.1702, 72.8311)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Surat</button>
-        <button onclick="selectLocation('New Delhi, India', 28.6139, 77.2090)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Delhi</button>
-        <button onclick="selectLocation('Tokyo, Japan', 35.6762, 139.6503)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">📍 Tokyo</button>
-        <button onclick="selectLocation('Reykjavik, Iceland', 64.1466, -21.9426)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-xs font-semibold">❄️ Iceland</button>
+    <div class="glass px-2.5 py-2 md:p-3 rounded-2xl shadow-lg pointer-events-auto">
+      <div class="hidden md:block text-[10px] font-bold uppercase tracking-wider opacity-75 mb-1.5">Quick Locate Cities</div>
+      <div class="flex md:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <button onclick="selectLocation('Bhavnagar, Gujarat, India', 21.7645, 72.1519)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-[11px] md:text-xs font-semibold shrink-0">📍 Bhavnagar</button>
+        <button onclick="selectLocation('Surat, Gujarat, India', 21.1702, 72.8311)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-[11px] md:text-xs font-semibold shrink-0">📍 Surat</button>
+        <button onclick="selectLocation('New Delhi, India', 28.6139, 77.2090)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-[11px] md:text-xs font-semibold shrink-0">📍 Delhi</button>
+        <button onclick="selectLocation('Tokyo, Japan', 35.6762, 139.6503)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-[11px] md:text-xs font-semibold shrink-0">📍 Tokyo</button>
+        <button onclick="selectLocation('Reykjavik, Iceland', 64.1466, -21.9426)" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 text-[11px] md:text-xs font-semibold shrink-0">❄️ Iceland</button>
       </div>
     </div>
 
-    <!-- Color-Coded Weather Alert Legend -->
-    <div class="glass p-3 rounded-2xl shadow-lg text-xs space-y-1">
+    <!-- Color-Coded Weather Alert Legend (Desktop only so mobile globe stays 100% clear) -->
+    <div class="hidden md:block glass p-3 rounded-2xl shadow-lg text-xs space-y-1 pointer-events-auto">
       <div class="text-[10px] font-bold uppercase tracking-wider opacity-75">Weather Alert Color Code</div>
       <div class="grid grid-cols-2 gap-1.5 text-[11px]">
         <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span> Snow Alert</div>
@@ -170,17 +204,32 @@
     </div>
   </div>
 
-  <!-- Right Side Drawer: Single-Page Live Weather, AQI & AI Chat Board -->
-  <aside id="infoDrawer" class="fixed top-20 right-4 bottom-4 w-80 md:w-96 z-20 glass rounded-3xl shadow-2xl p-4 flex flex-col justify-between overflow-hidden">
+  <!-- Right Side Drawer (Desktop) / Collapsible Bottom Sheet (Mobile) -->
+  <aside id="infoDrawer" class="mobile-collapsed fixed md:top-20 md:right-4 md:bottom-4 md:w-96 z-20 glass rounded-3xl shadow-2xl p-3.5 md:p-4 flex flex-col justify-between overflow-hidden">
     
-    <!-- Top Section: Selected Location Weather & AQI Details -->
-    <div class="overflow-y-auto pr-1 space-y-2.5">
+    <!-- Mobile Compact Summary Bar + Expand/Collapse Toggle -->
+    <div onclick="toggleMobileDrawer()" class="md:hidden flex items-center justify-between cursor-pointer pb-2 border-b border-slate-500/20 shrink-0">
+      <div class="min-w-0 pr-2">
+        <div class="flex items-center gap-1.5">
+          <span id="mobileCityShort" class="font-extrabold text-xs truncate">Bhavnagar, India</span>
+          <span id="mobileTempShort" class="text-xs font-bold text-cyan-400">--°C</span>
+          <span id="mobileAqiShort" class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-400">AQI --</span>
+        </div>
+        <div class="text-[10px] opacity-70 truncate">Tap to view full weather, AQI & AI Chat</div>
+      </div>
+      <button id="drawerToggleBtn" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-400 text-[11px] font-bold shrink-0">
+        ▲ Details
+      </button>
+    </div>
+
+    <!-- Scrollable Weather & AQI Content -->
+    <div class="overflow-y-auto pr-1 space-y-2.5 mt-2 md:mt-0 flex-1">
       <div>
         <span id="alertBadge" class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-400 mb-1">
           LOADING...
         </span>
         <h2 id="cityName" class="text-base font-extrabold leading-tight">Bhavnagar, Gujarat, India</h2>
-        <p id="coordText" class="text-[11px] opacity-70">Lat: 21.76°, Lon: 72.15° • Hover borders or click Earth</p>
+        <p id="coordText" class="text-[11px] opacity-70">Lat: 21.76°, Lon: 72.15° • Click Earth to inspect</p>
       </div>
 
       <!-- Alert Status Banner -->
@@ -214,11 +263,11 @@
           <div id="yearRainVal" class="text-lg font-extrabold mt-0.5 text-emerald-400">-- mm</div>
         </div>
         <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
-          <div class="text-[10px] opacity-75">💨 Wind / Tornado Speed</div>
+          <div class="text-[10px] opacity-75">💨 Wind Speed</div>
           <div id="windVal" class="text-sm font-bold mt-0.5">-- km/h</div>
         </div>
         <div class="p-2.5 rounded-2xl bg-slate-500/10 border border-slate-500/20">
-          <div class="text-[10px] opacity-75">💧 Humidity & Rain Now</div>
+          <div class="text-[10px] opacity-75">💧 Humidity & Rain</div>
           <div id="rainNowVal" class="text-sm font-bold mt-0.5">--% / -- mm</div>
         </div>
       </div>
@@ -235,20 +284,20 @@
     </div>
 
     <!-- Bottom Section: AI Weather Assistant Chat Board -->
-    <div class="mt-2 pt-2.5 border-t border-slate-500/30 flex flex-col h-48">
+    <div class="mt-2 pt-2 border-t border-slate-500/30 flex flex-col h-44 shrink-0">
       <div class="flex items-center justify-between mb-1">
-        <span class="text-xs font-extrabold flex items-center gap-1">🤖 AI Weather & AQI Chat Board</span>
+        <span class="text-xs font-extrabold flex items-center gap-1">🤖 AI Weather & AQI Chat</span>
         <span class="text-[10px] opacity-70">Live Dept. Sync</span>
       </div>
 
       <div id="chatMessages" class="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs mb-1.5">
         <div class="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30">
-          Hello! Click any country or city on the 3D Earth, or ask me about AQI air quality, temperature, rainfall, or live earthquakes.
+          Hello! Tap any country or city on the 3D Earth, or ask me about AQI, temperature, rainfall, or earthquakes.
         </div>
       </div>
 
       <form onsubmit="sendChat(event)" class="flex gap-1.5">
-        <input id="chatInput" type="text" placeholder="Ask AI about AQI, weather, quakes..."
+        <input id="chatInput" type="text" placeholder="Ask AI about AQI, weather..."
           class="flex-1 px-3 py-1.5 rounded-xl bg-slate-500/15 border border-slate-500/30 text-xs outline-none" />
         <button type="submit" class="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">
           Send
@@ -258,6 +307,9 @@
   </aside>
 
   <script>
+    // Detect Mobile vs Desktop
+    const isMobileScreen = () => window.innerWidth < 768;
+
     // Global State
     let selectedLocation = { name: 'Bhavnagar, Gujarat, India', lat: 21.7645, lon: 72.1519 };
     let currentWeatherData = {};
@@ -272,6 +324,24 @@
     let autoRotate = true;
     let sirenAudioCtx = null;
     let sirenInterval = null;
+    let mobileDrawerOpen = false;
+
+    function toggleMobileDrawer(forceState = null) {
+      if (!isMobileScreen()) return;
+      const drawer = document.getElementById('infoDrawer');
+      const btn = document.getElementById('drawerToggleBtn');
+      mobileDrawerOpen = forceState !== null ? forceState : !mobileDrawerOpen;
+
+      if (mobileDrawerOpen) {
+        drawer.classList.remove('mobile-collapsed');
+        drawer.classList.add('mobile-expanded');
+        btn.innerText = '▼ Globe';
+      } else {
+        drawer.classList.remove('mobile-expanded');
+        drawer.classList.add('mobile-collapsed');
+        btn.innerText = '▲ Details';
+      }
+    }
 
     const satelliteModes = [
       {
@@ -281,31 +351,33 @@
         bumpImg: 'https://unpkg.com/three-globe/example/img/earth-topology.png'
       },
       {
-        name: 'Night Lights',
+        name: 'Night',
         icon: '🌃',
         globeImg: 'https://unpkg.com/three-globe/example/img/earth-night.jpg',
         bumpImg: 'https://unpkg.com/three-globe/example/img/earth-topology.png'
       },
       {
-        name: 'Terrain Map',
+        name: 'Terrain',
         icon: '🏔️',
         globeImg: 'https://unpkg.com/three-globe/example/img/earth-day.jpg',
         bumpImg: 'https://unpkg.com/three-globe/example/img/earth-topology.png'
       }
     ];
 
-    // 1. Initialize 3D Interactive Globe
+    // 1. Initialize 3D Interactive Globe with Responsive Sizing & Altitude
     const globeContainer = document.getElementById('globeViz');
     const world = Globe()(globeContainer)
+      .width(window.innerWidth)
+      .height(window.innerHeight)
       .globeImageUrl(satelliteModes[0].globeImg)
       .bumpImageUrl(satelliteModes[0].bumpImg)
       .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
       .showAtmosphere(true)
       .atmosphereColor('#38bdf8')
       .atmosphereAltitude(0.18)
-      .pointOfView({ lat: 21.7645, lng: 72.1519, altitude: 2.0 })
+      .pointOfView({ lat: 21.7645, lng: 72.1519, altitude: isMobileScreen() ? 2.7 : 2.0 })
       .onGlobeClick(({ lat, lng }) => {
-        selectLocation(`Pinned Location (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`, lat, lng);
+        selectLocation(`Pinned (${lat.toFixed(2)}°, ${lng.toFixed(2)}°)`, lat, lng);
       });
 
     world.controls().autoRotate = true;
@@ -338,7 +410,7 @@
         .polygonLabel(({ properties: d }) => `
           <div style="background:rgba(15,23,42,0.9);color:#fff;padding:6px 10px;border-radius:8px;border:1px solid #38bdf8;font-size:12px;">
             <b>🌐 ${d.ADMIN}</b> (${d.ISO_A3})<br/>
-            <span style="font-size:10px;color:#94a3b8;">Click to inspect live weather & AQI</span>
+            <span style="font-size:10px;color:#94a3b8;">Tap to inspect live weather & AQI</span>
           </div>
         `)
         .onPolygonHover(hoverD => {
@@ -360,15 +432,13 @@
       renderBorders();
     }
 
-    // Cycle Satellite / Night Lights / Terrain View
     function cycleSatelliteView() {
       satViewIndex = (satViewIndex + 1) % satelliteModes.length;
       const mode = satelliteModes[satViewIndex];
       world.globeImageUrl(mode.globeImg);
-      document.getElementById('satBtn').innerHTML = `<span>${mode.icon}</span> <span>View: ${mode.name}</span>`;
+      document.getElementById('satBtn').innerHTML = `<span>${mode.icon}</span> <span>${mode.name}</span>`;
     }
 
-    // Responsive Resize
     window.addEventListener('resize', () => {
       world.width(window.innerWidth);
       world.height(window.innerHeight);
@@ -376,7 +446,7 @@
 
     function zoomGlobe(delta) {
       const pov = world.pointOfView();
-      const nextAlt = Math.max(0.4, Math.min(4.0, pov.altitude + delta));
+      const nextAlt = Math.max(0.4, Math.min(4.5, pov.altitude + delta));
       world.pointOfView({ lat: pov.lat, lng: pov.lng, altitude: nextAlt }, 400);
     }
 
@@ -394,12 +464,12 @@
         body.classList.remove('sky-mode');
         body.classList.add('dark-mode');
         world.backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png');
-        btn.innerHTML = '<span>☀️</span> <span>Sky Mode</span>';
+        btn.innerHTML = '<span>☀️</span> <span>Sky</span>';
       } else {
         body.classList.remove('dark-mode');
         body.classList.add('sky-mode');
         world.backgroundImageUrl(null);
-        btn.innerHTML = '<span>🌙</span> <span>Space Mode</span>';
+        btn.innerHTML = '<span>🌙</span> <span>Space</span>';
       }
     }
 
@@ -433,7 +503,7 @@
         }, 500);
         sirenAudioCtx._osc = osc;
       } catch (e) {
-        console.warn('Audio autoplay waiting for interaction:', e);
+        console.warn('Audio waiting for interaction:', e);
       }
     }
 
@@ -516,9 +586,10 @@
     async function selectLocation(name, lat, lon) {
       selectedLocation = { name, lat, lon };
       document.getElementById('cityName').innerText = name;
+      document.getElementById('mobileCityShort').innerText = name.split(',')[0];
       document.getElementById('coordText').innerText = `Lat: ${lat.toFixed(2)}°, Lon: ${lon.toFixed(2)}°`;
 
-      world.pointOfView({ lat, lng: lon, altitude: 1.5 }, 1000);
+      world.pointOfView({ lat, lng: lon, altitude: isMobileScreen() ? 2.1 : 1.5 }, 1000);
 
       try {
         const res = await fetch(`/api/weather?lat=${lat}&lon=${lon}`);
@@ -532,6 +603,7 @@
 
         // Weather Metrics
         document.getElementById('tempVal').innerText = `${data.current.temperature_2m}°C`;
+        document.getElementById('mobileTempShort').innerText = `${data.current.temperature_2m}°C`;
         document.getElementById('yearRainVal').innerText = `${data.last_year_rain_mm} mm`;
         document.getElementById('windVal').innerText = `${data.current.wind_speed_10m} km/h`;
         document.getElementById('rainNowVal').innerText = `${data.current.relative_humidity_2m}% / ${data.current.precipitation} mm`;
@@ -540,11 +612,15 @@
         if (data.aqi) {
           const aqiValEl = document.getElementById('aqiVal');
           const aqiStatusEl = document.getElementById('aqiStatus');
+          const mobileAqiEl = document.getElementById('mobileAqiShort');
           aqiValEl.innerText = data.aqi.us_aqi;
           aqiValEl.style.color = data.aqi.color;
           aqiStatusEl.innerText = data.aqi.status;
           aqiStatusEl.style.color = data.aqi.color;
           aqiStatusEl.style.backgroundColor = data.aqi.color + '26';
+          mobileAqiEl.innerText = `AQI ${data.aqi.us_aqi}`;
+          mobileAqiEl.style.color = data.aqi.color;
+          mobileAqiEl.style.backgroundColor = data.aqi.color + '26';
           document.getElementById('pm25Val').innerText = `${data.aqi.pm2_5} µg/m³`;
         }
 
@@ -596,6 +672,7 @@
         liveEarthquakes = data.earthquakes || [];
 
         document.getElementById('notifBadge').innerText = liveEarthquakes.length;
+        document.getElementById('notifBadgeMobile').innerText = liveEarthquakes.length;
         const list = document.getElementById('notifList');
         if (liveEarthquakes.length === 0) {
           list.innerHTML = '<div class="opacity-70">No major seismic incidents in the last 24h.</div>';
@@ -661,6 +738,7 @@
       searchInput.value = name;
       searchDropdown.classList.add('hidden');
       selectLocation(name, lat, lon);
+      if (isMobileScreen()) toggleMobileDrawer(true);
     }
 
     // AI Weather & AQI Assistant Chat Board
